@@ -74,7 +74,29 @@ const DEFAULT_PRESET: &str = "medium";
 
 /// What every build of the API serves, before what is decided by the
 /// build or the embedder is added; see [`VersionInfo::capabilities`].
-const CAPABILITIES: &[&str] = &["events", "captions", "models", "speech"];
+const CAPABILITIES: &[&str] = &["events", "captions", "models", "speech", "live-mode"];
+
+/// Lets an embedded API route edits straight into the GUI window's open
+/// project ("live mode", #337), so AI agents can edit while the project
+/// tab stays open on screen and the user watches every change live.
+///
+/// The embedder runs every call on its own UI thread and replies with the
+/// updated [`EditorView`]; nothing here touches Slint or shares mutable
+/// state across threads.
+pub trait LiveBridge: Send + Sync {
+    /// Whether the GUI window currently holds `path` open on screen.
+    fn owns(&self, path: &str) -> bool;
+    /// Returns the live project's current [`EditorView`].
+    fn view(&self, path: &str) -> Result<EditorView, ApiError>;
+    /// Applies a wire [`Command`] on the live window's session and redraws.
+    fn apply(&self, path: &str, command: Command) -> Result<EditorView, ApiError>;
+    /// Steps the live window's undo history back one edit and redraws.
+    fn undo(&self, path: &str) -> Result<EditorView, ApiError>;
+    /// Steps the live window's undo history forward one edit and redraws.
+    fn redo(&self, path: &str) -> Result<EditorView, ApiError>;
+    /// Saves the live window's project document to disk.
+    fn save(&self, path: &str, name: Option<String>) -> Result<(), ApiError>;
+}
 
 /// The JSON Schema of [`Request`]: one alternative per method, each the
 /// object its params are with `method` naming it, and every type a request
@@ -245,6 +267,8 @@ pub struct Api {
     /// Which project folders are open on this machine, across this API
     /// and a window it is embedded in.
     open: OpenProjects,
+    /// Optional bridge into the GUI window's open project ("live mode").
+    live: Option<Arc<dyn LiveBridge>>,
     titles: Titles,
     cutouts: Arc<Cutouts>,
     stabilizers: Arc<Stabilizers>,
@@ -324,6 +348,7 @@ impl Api {
             sessions: BTreeMap::new(),
             roots: Vec::new(),
             open: OpenProjects::default(),
+            live: None,
             events,
             jobs: Jobs::default(),
             dirs,
@@ -384,6 +409,17 @@ impl Api {
     /// round.
     pub fn share_open_projects(&mut self, open: OpenProjects) {
         self.open = open;
+    }
+
+    /// Attaches the GUI window's live-mode bridge so edits aimed at the
+    /// project currently open on screen execute directly on the window's
+    /// UI thread instead of being refused.
+    pub fn share_live_bridge(&mut self, bridge: Arc<dyn LiveBridge>) {
+        self.live = Some(bridge);
+    }
+
+    fn live_for(&self, path: &str) -> Option<&Arc<dyn LiveBridge>> {
+        self.live.as_ref().filter(|bridge| bridge.owns(path))
     }
 
     /// Confines every write to `roots`: from here on a created project, an
@@ -473,7 +509,12 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ProjectList => Ok(Reply::Projects(self.recents())),
-            Request::ProjectGet { path } => view(view_of(self.session(&path)?, None)),
+            Request::ProjectGet { path } => {
+                if let Some(live) = self.live_for(&path) {
+                    return view(live.view(&path)?);
+                }
+                view(view_of(self.session(&path)?, None))
+            }
             Request::ProjectDocument { path } => Ok(Reply::Document(document_json(
                 &self.session(&path)?.document(),
             ))),
@@ -491,11 +532,17 @@ impl Api {
             }
             Request::EditApply { path, command } => view(self.apply(&path, *command)?),
             Request::EditUndo { path } => {
+                if let Some(live) = self.live_for(&path) {
+                    return view(live.undo(&path)?);
+                }
                 let session = self.session_mut(&path)?;
                 session.undo();
                 view(view_of(session, None))
             }
             Request::EditRedo { path } => {
+                if let Some(live) = self.live_for(&path) {
+                    return view(live.redo(&path)?);
+                }
                 let session = self.session_mut(&path)?;
                 session.redo();
                 view(view_of(session, None))
@@ -715,6 +762,9 @@ impl Api {
 
     /// [`Request::ProjectOpen`].
     pub fn open(&mut self, path: &str) -> Result<EditorView, ApiError> {
+        if let Some(live) = self.live_for(path) {
+            return live.view(path);
+        }
         let key = key_of(path);
         if let Some(session) = self.sessions.get(&key) {
             return Ok(view_of(session, None));
@@ -785,11 +835,17 @@ impl Api {
 
     /// [`Request::ProjectSave`].
     pub fn save(&mut self, path: &str, name: Option<&str>) -> Result<(), ApiError> {
+        if let Some(live) = self.live_for(path) {
+            return live.save(path, name.map(str::to_owned));
+        }
         self.session_mut(path)?.save(name).map_err(ApiError::failed)
     }
 
     /// [`Request::EditApply`].
     pub fn apply(&mut self, path: &str, command: Command) -> Result<EditorView, ApiError> {
+        if let Some(live) = self.live_for(path) {
+            return live.apply(path, command);
+        }
         // A cover of a picture is a still of the bin: added first, when it
         // is not there, then named.
         if let Command::SetCover {
@@ -2296,7 +2352,7 @@ fn lane_of(document: &Model, id: &str) -> Result<dm::LaneId, ApiError> {
         .ok_or_else(no_lane)
 }
 
-fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
+pub fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
     let frame = session.frame();
     EditorView {
         project: document_json(&session.document()),

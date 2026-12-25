@@ -104,6 +104,12 @@ Name: "vietnamese"; MessagesFile: "languages\Vietnamese.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+; Create a `portable` folder beside concat.exe so Concat activates its built-in
+; portable mode (concat-host/src/dirs.rs) and keeps all settings, models,
+; caches, logs, and automation config strictly inside the installation path.
+Name: "{app}\portable"; Permissions: users-modify
+
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\icons\concat.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -120,27 +126,26 @@ Filename: "{app}\concat.exe"; Description: "{cm:LaunchProgram,Concat}"; Flags: n
 
 [CustomMessages]
 ; In English for every language: the vendored translations stay verbatim.
-RemoveLocalData=Remove Concat's downloaded models, caches and logs as well?%n%n%1%n%nYour settings are kept.
+RemoveLocalData=Remove Concat's data, settings, downloaded models, caches and logs as well?%n%n%1%n%nChoose No to keep them for a reinstall.
 RemoveLocalDataFailed=Could not remove all of Concat's local data:%n%n%1%n%nSome files may be in use. You can delete this folder manually.
 
 [Code]
-// The models, caches and logs live in %LOCALAPPDATA%\app.concat.editor
-// (IDENTIFIER in concat-host's dirs.rs), apart from the program, and can
-// run to gigabytes (#850). Offer to take them out too, No by default, and
-// never in a silent uninstall. The settings in %APPDATA% stay.
+// Portable installs keep all settings, models, caches and logs inside
+// {app}\portable (portable_root() in concat-host's dirs.rs). Offer to remove
+// that folder on uninstall (No by default, never in a silent uninstall).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    DataDir := ExpandConstant('{localappdata}\app.concat.editor');
+    DataDir := ExpandConstant('{app}\portable');
     if (not UninstallSilent) and DirExists(DataDir) then
       if SuppressibleMsgBox(FmtMessage(CustomMessage('RemoveLocalData'), [DataDir]),
           mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
         if not DelTree(DataDir, True, True, True) then
         begin
-          Log('Failed to remove local data directory: ' + DataDir);
+          Log('Failed to remove portable data directory: ' + DataDir);
           SuppressibleMsgBox(FmtMessage(CustomMessage('RemoveLocalDataFailed'), [DataDir]),
             mbError, MB_OK, IDOK);
         end;

@@ -42,6 +42,7 @@ mod grading;
 mod host;
 mod i18n;
 mod keymap;
+mod live;
 mod meters;
 mod motion_tiles;
 mod platform;
@@ -3293,6 +3294,113 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             Shell::with(|shell, _| shell.studio.borrow().host.monitor.shrink());
             concat_host::memory::release_freed();
             log::debug!("memory: quiet, caches trimmed and freed memory returned");
+        },
+    );
+
+    // Live-mode pump: lets MCP / JSON-RPC agents edit the project open on
+    // screen directly on the UI thread, so the user sees every change live.
+    let live_pump = slint::Timer::default();
+    live_pump.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(30),
+        move || {
+            let calls = Shell::with(|shell, _| {
+                let studio = shell.studio.borrow();
+                let active = studio
+                    .session
+                    .as_ref()
+                    .map(|session| session.info.path.clone());
+                studio.host.live.set_active(active);
+                studio.host.live.drain()
+            })
+            .unwrap_or_default();
+
+            for call in calls {
+                match call {
+                    live::LiveCall::View { reply, .. } => {
+                        let res = Shell::with(|shell, _| {
+                            let studio = shell.studio.borrow();
+                            let session = studio.session.as_ref().ok_or_else(|| {
+                                concat_api::ApiError::failed("no project is open in the window")
+                            })?;
+                            Ok(concat_api::view_of(session, None))
+                        })
+                        .unwrap_or_else(|| {
+                            Err(concat_api::ApiError::failed("window is no longer available"))
+                        });
+                        let _ = reply.send(res);
+                    }
+                    live::LiveCall::Apply { command, reply, .. } => {
+                        let res = Shell::with(|shell, _| {
+                            let mut studio = shell.studio.borrow_mut();
+                            let doc_cmd = {
+                                let session = studio.session.as_ref().ok_or_else(|| {
+                                    concat_api::ApiError::failed("no project is open in the window")
+                                })?;
+                                let document = session.document();
+                                concat_api::wire::to_doc(&document, &command)
+                                    .map_err(concat_api::ApiError::invalid)?
+                            };
+                            let created = studio.apply(doc_cmd);
+                            let session = studio.session.as_ref().ok_or_else(|| {
+                                concat_api::ApiError::failed("project closed during edit")
+                            })?;
+                            Ok(concat_api::view_of(session, created))
+                        })
+                        .unwrap_or_else(|| {
+                            Err(concat_api::ApiError::failed("window is no longer available"))
+                        });
+                        let _ = reply.send(res);
+                    }
+                    live::LiveCall::Undo { reply, .. } => {
+                        let res = Shell::with(|shell, _| {
+                            let mut studio = shell.studio.borrow_mut();
+                            studio.undo();
+                            let session = studio.session.as_ref().ok_or_else(|| {
+                                concat_api::ApiError::failed("no project is open in the window")
+                            })?;
+                            Ok(concat_api::view_of(session, None))
+                        })
+                        .unwrap_or_else(|| {
+                            Err(concat_api::ApiError::failed("window is no longer available"))
+                        });
+                        let _ = reply.send(res);
+                    }
+                    live::LiveCall::Redo { reply, .. } => {
+                        let res = Shell::with(|shell, _| {
+                            let mut studio = shell.studio.borrow_mut();
+                            studio.redo();
+                            let session = studio.session.as_ref().ok_or_else(|| {
+                                concat_api::ApiError::failed("no project is open in the window")
+                            })?;
+                            Ok(concat_api::view_of(session, None))
+                        })
+                        .unwrap_or_else(|| {
+                            Err(concat_api::ApiError::failed("window is no longer available"))
+                        });
+                        let _ = reply.send(res);
+                    }
+                    live::LiveCall::Save { name, reply, .. } => {
+                        let res = Shell::with(|shell, _| {
+                            let mut studio = shell.studio.borrow_mut();
+                            if let Some(new_name) = name {
+                                if let Some(session) = studio.session.as_mut() {
+                                    session
+                                        .save(Some(new_name.as_str()))
+                                        .map_err(concat_api::ApiError::failed)?;
+                                    return Ok(());
+                                }
+                            }
+                            studio.save(false);
+                            Ok(())
+                        })
+                        .unwrap_or_else(|| {
+                            Err(concat_api::ApiError::failed("window is no longer available"))
+                        });
+                        let _ = reply.send(res);
+                    }
+                }
+            }
         },
     );
 

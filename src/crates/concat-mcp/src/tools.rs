@@ -526,6 +526,295 @@ pub fn catalogue() -> Vec<Tool> {
             idempotent: true,
             action: Action::PreviewFrame,
         },
+        // ── Speech (TTS & voice cloning) ──────────────────────────────────
+        method(
+            "speech_speak",
+            "Generate speech (TTS)",
+            "Generates local text-to-speech audio inside the project folder using the given speech `model` and `voice` id (optionally `speed`, default 1.0). Returns a job id.",
+            "speech.speak",
+            Raw,
+        ),
+        method(
+            "speech_cancel",
+            "Cancel speech job",
+            "Cancels a running text-to-speech generation job.",
+            "speech.cancel",
+            Raw,
+        ),
+        // ── Auto-captions & transcription ─────────────────────────────────
+        method(
+            "captions_transcribe",
+            "Transcribe clip audio",
+            "Runs local Whisper speech-to-text transcription on a clip's audio using `model` (optional `language` code like \"en\", \"hi\"). Returns a job id.",
+            "captions.transcribe",
+            Raw,
+        ),
+        method(
+            "captions_place",
+            "Place transcribed captions",
+            "Places heard caption `segments` onto the timeline over `clipId` with optional `placement`, `size`, and `style`.",
+            "captions.place",
+            Summary,
+        ),
+        method(
+            "captions_list",
+            "List captions",
+            "Lists all captions currently on the project's timeline.",
+            "captions.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "captions_styles",
+            "List caption styles",
+            "Lists available built-in and installed caption styles.",
+            "captions.styles",
+            Raw,
+        )
+        .reading(),
+        method(
+            "captions_edit",
+            "Edit captions",
+            "Applies one or more caption edits (text/timing corrections).",
+            "captions.edit",
+            Summary,
+        ),
+        method(
+            "captions_import",
+            "Import SRT captions",
+            "Imports an `.srt` subtitle file onto the timeline with optional `placement` (\"top\", \"middle\", \"bottom\").",
+            "captions.import",
+            Summary,
+        ),
+        method(
+            "captions_cancel",
+            "Cancel transcription",
+            "Cancels a running transcription job.",
+            "captions.cancel",
+            Raw,
+        ),
+        // ── AI models ─────────────────────────────────────────────────────
+        method(
+            "models_list",
+            "List AI models",
+            "Lists downloadable and installed Whisper, TTS, and cutout models and their status.",
+            "models.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "models_download",
+            "Download AI model",
+            "Downloads an AI model (`kind`: \"transcriber\" or \"speech\", `id` from `models_list`).",
+            "models.download",
+            Raw,
+        ),
+        method(
+            "models_delete",
+            "Delete AI model",
+            "Deletes a downloaded AI model unless currently in use.",
+            "models.delete",
+            Raw,
+        )
+        .destroying(),
+        // ── Shapes & transitions ──────────────────────────────────────────
+        command(
+            "shape_add",
+            "Add a shape clip",
+            "Places a vector shape (`square`, `circle`, `triangle`, `parallelogram`, `trapezoid`, `line`, `arrow`, `polygon`, `star`, `heart`) with `style` (fill, stroke, dash, gradient, shadow, cornerRadius, width, height) at `start` for `duration` seconds.",
+            "addShapeClip",
+        ),
+        command(
+            "transition_add",
+            "Add a transition clip",
+            "Places a standalone transition clip (`transitionId` from `effects_list`) at `start` for `duration` seconds.",
+            "addTransitionClip",
+        ),
+        // ── Advanced clip editing ─────────────────────────────────────────
+        method(
+            "clip_freeze",
+            "Freeze frame",
+            "Holds a video or image clip at `time` seconds for `duration` seconds (default 1.0 s).",
+            "clips.freeze",
+            Summary,
+        ),
+        method(
+            "clip_reverse",
+            "Reverse clip",
+            "Starts reversing a video or audio clip's media. Returns a job id.",
+            "clips.reverse",
+            Raw,
+        ),
+        method(
+            "clip_use_reversed",
+            "Apply reversed media",
+            "Points a clip at the reversed file returned by a completed reverse job.",
+            "clips.useReversed",
+            Summary,
+        ),
+        method(
+            "reverse_cancel",
+            "Cancel reverse job",
+            "Cancels a running clip reverse job.",
+            "reverse.cancel",
+            Raw,
+        ),
+        method(
+            "clip_replace",
+            "Replace clip media",
+            "Replaces a clip's underlying file while keeping its timing, effects, and transform.",
+            "clips.replace",
+            Summary,
+        ),
+        command(
+            "clips_duplicate",
+            "Duplicate clips",
+            "Duplicates one or more clips on the timeline.",
+            "duplicateClips",
+        ),
+        command(
+            "clips_merge",
+            "Merge clips",
+            "Merges contiguous clips on the same lane.",
+            "mergeClips",
+        ),
+        command(
+            "clip_detach_audio",
+            "Detach audio",
+            "Detaches a video clip's audio stream onto its own audio lane.",
+            "detachAudio",
+        ),
+        command(
+            "clip_reattach_audio",
+            "Reattach audio",
+            "Reattaches a previously detached audio stream back to its video clip.",
+            "reattachAudio",
+        ),
+        command(
+            "clip_voice_isolation",
+            "Voice isolation",
+            "Sets voice isolation on a clip (`voice`: `{kind: \"speech\"|\"vocals\", voice: 0-2, background: 0-2}` or null to clear).",
+            "setClipVoice",
+        ),
+        command(
+            "clip_cutout",
+            "Background removal cutout",
+            "Enables or clears AI background removal on a clip (`cutout`: `{mode: \"auto\"|\"custom\", subject: \"auto\"|\"person\"|\"object\", feather: 0.01}` or null).",
+            "setClipCutout",
+        ),
+        command(
+            "clip_speed_curve",
+            "Speed curve / ramp",
+            "Sets a variable speed curve (`curve`: array of `{at: 0..1, speed, slope?}` or null to clear) on a clip.",
+            "setClipSpeedCurve",
+        ),
+        command(
+            "clip_enhanced",
+            "Toggle clip enhance",
+            "Turns AI video enhancement on or off for a clip.",
+            "setClipEnhanced",
+        ),
+        // ── Tracks & multi-timeline ───────────────────────────────────────
+        command(
+            "track_remove",
+            "Remove a lane",
+            "Removes a track/lane by `trackId`.",
+            "removeTrack",
+        )
+        .destroying(),
+        command(
+            "track_set_flag",
+            "Mute or hide a lane",
+            "Sets a lane's `visible` or `muted` flag (`value`: true/false).",
+            "setTrackFlag",
+        ),
+        command(
+            "timeline_add",
+            "Add a timeline",
+            "Creates a new timeline inside the project.",
+            "addTimeline",
+        ),
+        command(
+            "timeline_remove",
+            "Remove a timeline",
+            "Deletes a timeline by `timelineId`.",
+            "removeTimeline",
+        )
+        .destroying(),
+        command(
+            "timeline_select",
+            "Switch active timeline",
+            "Switches the project's active timeline to `timelineId`.",
+            "selectTimeline",
+        ),
+        command(
+            "timeline_rename",
+            "Rename a timeline",
+            "Renames a timeline by `timelineId`.",
+            "renameTimeline",
+        ),
+        command(
+            "timeline_move",
+            "Reorder a timeline",
+            "Moves a timeline to `index`.",
+            "moveTimeline",
+        ),
+        // ── Media analysis, fonts, templates, cover ───────────────────────
+        command(
+            "media_remove",
+            "Remove media from bin",
+            "Removes a media item (`mediaId`) from the project bin.",
+            "removeMedia",
+        )
+        .destroying(),
+        method(
+            "media_peaks",
+            "Audio waveform peaks",
+            "Returns audio amplitude peaks for a file (for beat/silence analysis).",
+            "media.peaks",
+            Raw,
+        )
+        .reading(),
+        method(
+            "media_filmstrip",
+            "Video filmstrip thumbnails",
+            "Returns filmstrip preview frames for a video file.",
+            "media.filmstrip",
+            Raw,
+        )
+        .reading(),
+        command(
+            "media_set_beats",
+            "Set beat markers",
+            "Sets beat mark density (`zoom`, `every`, `second`, `bar`, or null) on a media item.",
+            "setMediaBeats",
+        ),
+        command(
+            "font_add",
+            "Add custom font",
+            "Registers a custom `.ttf`/`.otf` font file into the project.",
+            "addFont",
+        ),
+        command(
+            "font_remove",
+            "Remove custom font",
+            "Removes a custom font family from the project.",
+            "removeFont",
+        )
+        .destroying(),
+        method(
+            "template_save",
+            "Save project as template",
+            "Saves the open project as a reusable template named `name`.",
+            "template.save",
+            Raw,
+        ),
+        command(
+            "cover_set",
+            "Set project cover",
+            "Sets the project cover from a frame `{kind: \"frame\", time}` or picture `{kind: \"picture\", path}`.",
+            "setCover",
+        ),
     ]
 }
 

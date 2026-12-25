@@ -63,6 +63,8 @@ pub struct Host {
     pub server: Option<concat_server::Server>,
     /// Which project folders are open, here or over the socket.
     pub open_projects: concat_api::OpenProjects,
+    /// Live-mode bridge letting MCP/JSON-RPC edit the project open on screen.
+    pub live: Arc<crate::live::Hub>,
 }
 
 impl Host {
@@ -93,6 +95,7 @@ impl Host {
             speech: Arc::new(Speech::new()),
             server: None,
             open_projects: concat_api::OpenProjects::default(),
+            live: crate::live::Hub::new(),
         };
         // Every effect's pipeline, compiled while the window opens rather
         // than at the first frame each effect draws.
